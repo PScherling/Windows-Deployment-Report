@@ -4,7 +4,7 @@
 .DESCRIPTION
     This script inventories the local machine after deployment and generates a human-readable report for build verification and security compliance. It:
 	- Detects if Client OS vs. Server OS
-	- Initializes logging to C:\_psc and \\$SrvIP\Logs$\Custom\Configuration.
+	- Initializes logging to C:\_it and \\$SrvIP\Logs$\Custom\Configuration.
 	- Client & Server security audits:
 		- SecureBoot state
         - UAC status
@@ -45,10 +45,10 @@
 	The final report is generated first as HTML, then converted to PDF via ConvertToPDF (wkhtmltopdf, Edge headless, or any compatible engine).
 
 .PARAMETER UploadLocalLog
-    Uploads the local log file from C:\_psc to \\$SrvIP\Logs$\Custom\Configuration after the report completes.
+    Uploads the local log file from C:\_it to \\$SrvIP\Logs$\Custom\Configuration after the report completes.
 
 .PARAMETER DeleteLocalLog
-    Deletes the local log file from C:\_psc after the report completes. 
+    Deletes the local log file from C:\_it after the report completes. 
     Can be combined with -UploadLocalLog to upload first, then delete.
 
 .PARAMETER IsBackupSrv
@@ -69,7 +69,7 @@
           Contact: @Patrick Scherling
           Primary: @Patrick Scherling
           Created: 2024-04-26
-          Modified: 2026-01-22
+          Modified: 2026-08-12
 
           Version - 0.1.0 - () - Finalized functional version 1.
           Version - 0.1.6 - () - Windows 11 Adaption and some minor tweaks
@@ -84,6 +84,7 @@
 		  Version - 0.1.15 - () - Adding TLS Cipher Suite Information.
 		  Version - 0.2.0 - () - Reorganize the script to make it more accessible for adaptions; merging client report, server report and backup server compliance into one script
 		  Version - 0.2.1 - (2026-01-22) - Bug-Fix in Function "Write-SystemInfoHtml". CPU Section for multi-cpu support not working.
+		  Version - 0.2.2 - (2026-08-12) - SecureBoot BugFix
 
           TODO:
 
@@ -92,7 +93,7 @@
 	- Network access and permissions to \\$SrvIP\DeploymentShare$ and \\$SrvIP\Logs$ shares.
 	- PowerShell 5.1+ with CIM/WMI cmdlets available; BitLocker cmdlets where used.
 	- A working ConvertToPDF implementation (e.g., wkhtmltopdf/Edge headless) callable by the script.
-	- Sufficient disk space in C:\_psc and C:\_psc\DeploymentReport.
+	- Sufficient disk space in C:\_it and C:\_it\DeploymentReport.
 
 .CONFIGURATION
     - Set $SrvIP in the configuration block to the MDT/Deployment server's IP
@@ -100,8 +101,8 @@
         \\$SrvIP\DeploymentShare$\Scripts\Custom\DeploymentReport\Media
 
 .OUTPUT
-    - HTML: C:\_psc\DeploymentReport\<HOST>_WDSReport_<timestamp>.html
-    - PDF:  C:\_psc\DeploymentReport\<HOST>_WDSReport_<timestamp>.pdf
+    - HTML: C:\_it\DeploymentReport\<HOST>_WDSReport_<timestamp>.html
+    - PDF:  C:\_it\DeploymentReport\<HOST>_WDSReport_<timestamp>.pdf
     - Log:  \\$SrvIP\Logs$\Custom\Configuration\Configure_DeploymentReport_<HOST>_<timestamp>.log
 		
 .Example
@@ -131,14 +132,14 @@ param (
 
 $Config = @{
 	Name 					= "DeplyomentReport"
-	Version 				= "0.2.1"
+	Version 				= "0.2.2"
 	MDTServerIP 		 	= "0.0.0.0"
 	LocalWorkDir         	= "C:\_psc"
 	CompName 				= $env:COMPUTERNAME
 	DateTime 				= Get-Date -Format "yyyy-MM-dd_HH-mm-ss"
 
 	# 1 = enabled; 0 = disabled
-	LocalAdminUser 			= "sysadmin"
+	LocalAdminUser 			= "sysadmineuro"
 	ExpectedUACEnabled   	= 1
 	ExpectedIPv6        	= 0
 	ExpectedLogonAnimation	= 0
@@ -179,13 +180,13 @@ $Config = @{
 	ExpectedLSASS			= 1
 	ExpectedSMBv3			= 1
 	ExpectedSMBv1			= 0
-	ExpectedCertPadChk		= 1
-    ExpectedSecureBoot		= 1
+	ExpectedCertPadChk		= 1	
+	ExpectedSecureBoot		= 1
 
 	# OEM
-	HTMLReportLogo			= "Powershell_logo.png"
-	OEMImageFile			= "Powershell_oem.bmp"
-	OEMWallpaperFile		= "Wallpaper.jpg"
+	HTMLReportLogo			= "eurofunk_logo.png"
+	OEMImageFile			= "ef_oem.bmp"
+	OEMWallpaperFile		= "eurofunk_Wallpaper.jpg"
 	
 	
 	
@@ -385,7 +386,7 @@ function Get-SystemInfo {
 # ---------------------------------------------------------
 function Get-SecureBootInfo {
 	try{
-		$sb = Confirm-SecureBootUEFI
+		$getSB = Confirm-SecureBootUEFI
 	}
 	catch {
 		Write-Warning "Something went wrong. Could not fetch secureboot information."
@@ -393,7 +394,14 @@ function Get-SecureBootInfo {
 		Write-Log "ERROR: Something went wrong. Could not fetch secureboot information.
 $_"
 	}
-
+	
+	if($getSB -eq $true){
+		$sb = 1
+	}
+	else{
+		$sb = 0
+	}
+	
 	return [PSCustomObject]@{
 		SecureBootStatus 			= $sb
 	}
@@ -4928,7 +4936,7 @@ function Start-DeploymentReport {
 	}
 
 	if($OSType -eq "Server"){
-		$Config.OEMWallpaperFile = "SRV_Wallpaper.jpg"
+		$Config.OEMWallpaperFile = "ef_winsrv22_wallpaper.png"
 	}
 	
 	# ---------------------------------------------------------
@@ -5045,16 +5053,22 @@ function Start-DeploymentReport {
 		if($OSType -eq "Server"){
 			$Data += [ordered]@{
 				RolesFeatures 		= Get-InstalledRolesFeatures
-				# ---------------------------------------------------------
-				# Backup Server Security Compliance
-				WinScriptHost 			= Get-WinScriptHost
-				NetBios					= Get-NetBios
-				WinHttpProxy			= Get-WinHttpAutoProxy
-				WinRMSvcStatus			= Get-WinRMSvcStatus
-				RemoteRegSvcStatus		= Get-RemoteRegistry
-				TermSvcStatus			= Get-TermSvcStatus
-				# ---------------------------------------------------------
 			}
+
+			# ---------------------------------------------------------
+			# Backup Server Security Compliance
+			if($IsBackupSrv){
+				$Data += [ordered]@{
+					WinScriptHost 			= Get-WinScriptHost
+					NetBios					= Get-NetBios
+					WinHttpProxy			= Get-WinHttpAutoProxy
+					WinRMSvcStatus			= Get-WinRMSvcStatus
+					RemoteRegSvcStatus		= Get-RemoteRegistry
+					TermSvcStatus			= Get-TermSvcStatus
+				}
+
+			}
+			# ---------------------------------------------------------
 		}
 
 		# Convert to PSCustomObject at the end
@@ -5073,8 +5087,8 @@ function Start-DeploymentReport {
 		Write-Progress -id 1 -Activity "Generating Deployment Report" -Status "Checking SecureBoot:" -PercentComplete 2
 		Write-Log "###        Checking SecureBoot."
 		Start-Section "SecureBoot Status"
-		Write-SecureBootHtml -Data $Data.SecureBootInfo
-		
+		Write-SecureBootHtml -Data $Data.SecureBoot
+
 		Write-Progress -id 1 -Activity "Generating Deployment Report" -Status "Checking UAC:" -PercentComplete 3
 		Write-Log "###        Checking UAC."
 		Start-Section "UAC Status"
@@ -5379,7 +5393,7 @@ function Start-DeploymentReport {
 	}
 	Write-Progress -id 1 -Activity "Generating Deployment Report" -Status "Finalizing:" -PercentComplete 99
 	Write-Log "###        Finish Logging."
-	
+
 	#---------------------------------------------------------
 	# Delete local logFile
 	#---------------------------------------------------------
@@ -5403,13 +5417,6 @@ function Start-DeploymentReport {
 # Entry Point
 # ---------------------------------------------------------
 Start-DeploymentReport
-
-
-
-
-
-
-
 
 
 
